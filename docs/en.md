@@ -1,61 +1,150 @@
-# Demo Devices Template
+# Sinch for Gladys Assistant
 
-This is the user documentation of the integration. Gladys re-hosts this file
-and shows a permanent **Documentation** link to it in the Configuration screen
-(in the user's language, with English as the fallback) — it is when
-configuring that the user needs it most. Keep the short onboarding hints in
-the `section` blocks of the manifest `config_schema`; put the long
-step-by-step (screenshots, troubleshooting…) here.
+**Unofficial**, not affiliated with Sinch. Never tested with a real Sinch account yet: the request and
+answer formats come from the public documentation of the Sinch SMS REST API
+(`developers.sinch.com/docs/sms/api-reference/`, read on 2026-12-03), and the tests run against a fake
+server built from it.
 
-## What you get
+This integration sends SMS from your Gladys scenes through your own Sinch account and its SMS REST API
+(service plan ID and API token). Each message is paid by your Sinch account. Send only: nothing is
+received.
 
-Six demo devices show up after installation: a weather station (real data
-from Open-Meteo), a switch, a dimmable light, a smart plug with power
-metering, a motion sensor and a camera.
+Sinch stopped selling the standalone SMS REST API to new customers on 15 April 2026 (end of sale); it
+keeps serving the accounts that already have it, and this integration is meant for them. New
+customers are sent to the Sinch Conversation API, which this integration does not use.
+
+## Before you start
+
+1. In the Sinch dashboard, open SMS, then APIs: copy the **service plan ID** and its **API token**.
+2. Note the **region** of the service plan (United States, Europe, Australia, Brazil or Canada): its
+   requests go only to the Sinch host of that region, and a token is refused by the host of another
+   region.
+3. Check the sender: a number, a short code or an alpha tag of your account, or a default originator
+   set by Sinch on the service plan (without either, Sinch refuses the message).
 
 ## Configuration
 
-1. Open the **Configuration** tab of the integration.
-2. Set the **latitude** and **longitude** the demo weather station should
-   observe (they default to Paris), and pick your temperature unit.
-   The **refresh interval** sets how often the weather station and the
-   plug's power are read: every 5 minutes by default, every minute at most.
-3. Save: the devices appear in the **Discovery** tab, ready to be added.
+| Field                     | What it does                                                                                          |
+| ------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Region of the account     | `us`, `eu`, `au`, `br` or `ca`: picks one fixed host, `https://<region>.sms.api.sinch.com`.           |
+| Service plan ID           | Letters and digits only (it is part of the path of every request), 8 to 64.                           |
+| API token                 | Kept by Gladys in its database, never shown again, sent only to Sinch (Authorization header).         |
+| Allowed numbers           | The only numbers messages may go to, international format, 10 at most.                                |
+| Sender (optional)         | Alpha tag (3 to 11 letters or digits, one letter at least), short code (3 to 8 digits) or `+` number. |
+| Maximum SMS per 24 hours  | 1 to 200, 20 by default.                                                                              |
+| Maximum parts per message | 1 to 10, 3 by default: the text is cut beyond, and Sinch is told not to split it more.                |
+| Accents                   | Keep them, or simplify them to stay in the SMS alphabet.                                              |
 
-The **Prefer the local connection** toggle drives the demo plug: it reports
-the channel it actually uses as a badge (local or cloud), with an orange dot
-when it runs degraded (local refused, cloud fallback).
+Two buttons:
 
-## Actions
+- **Check the account**: reads the list of batches (`GET /xms/v1/{service plan ID}/batches`, one entry)
+  and says whether Sinch accepts the region, the service plan ID and the token, with the number of
+  batches of the last 14 days. No message is sent. A 401 there is said, and does not block the scenes.
+- **Send a test SMS**: one SMS (paid, counted in the cap) to the allowed number typed, or to the first
+  allowed number.
 
-- **Test the weather provider** — performs a live request to Open-Meteo and
-  shows the current temperature and humidity under the button.
-- **Identify a device** — pick one of your devices in the list and it will
-  signal itself (the demo light "blinks" in the logs).
+### Numbers accepted
 
-## Scenes
+International format only: `+33 6 12 34 56 78` or `0033612345678`; spaces, dots, dashes and
+brackets are ignored. A national number (`06 12 34 56 78`) is refused, since the module serves every
+country and cannot guess the country code. The whole list is refused if one number does not read.
 
-The integration adds its own cards to the scene editor (Gladys 5.1 or
-later), under the **Integrations** category:
+## The scene action
 
-- **Motion detected** (trigger) — starts the scene when a demo motion sensor
-  sees something move. Optionally pick the sensor and what moved (person,
-  animal); left empty, any detection matches. The following actions can
-  read what moved with `{{triggerEvent.data.target}}`.
-- **Identify a device** (action) — makes the chosen device signal itself.
-  It returns whether the device could signal itself, so the following
-  actions can depend on it.
+"Send an SMS (Sinch)" has two fields:
 
-## Dashboard
+- **Text** (required): Gladys replaces the scene variables in it.
+- **Numbers** (optional): some of the allowed numbers, separated by commas; empty, all of them. A
+  number outside the list, or a value that is not text (a list, a number), refuses the whole action
+  (nothing is sent).
 
-Add the **Demo status** widget to a dashboard: it shows the live
-temperature of the weather station and the power of the office plug, the
-connection the plug currently uses (orange when degraded) and the observed
-location. Its **Identify the light** button makes the demo light signal
-itself.
+Outputs, for the following actions of the scene:
 
-## Troubleshooting
+- `sent`: SMS accepted by Sinch;
+- `not_sent`: recipients not reached (refused, not tried, or without confirmation);
+- `message_ids`: the Sinch batch IDs of the accepted SMS, separated by commas;
+- `truncated`: true when the text was cut.
 
-The integration logs everything it does: check the integration logs from the
-Gladys UI (or `docker logs` on the host) with `LOG_LEVEL=debug` for the full
-detail.
+When nothing is accepted, the action fails with the reason in the scene log ("Nothing sent: the cap
+of SMS per 24 hours is reached", …); the scene goes on. Recipients are served one after the other,
+one batch each: a number refused by Sinch (a 400, or a 403 `illegal_number_type`) does not stop the
+next one; a refused token (401), a blocked account, another 403, an unknown service plan (404), a
+pause, a failure or a timeout stop the next ones.
+
+Gladys gives an action one minute, its own wait for the connection included; the module takes 40
+seconds of it. A request lasts 10 seconds at most; a recipient with less than 16.5 seconds left (the
+request and the two `/data` writes around it) is not tried.
+
+## The safeguards
+
+- **Allowed numbers only**: a number outside the list is refused before any request. The list is
+  read again just before each request: a number removed while its message waits is not sent.
+- **Daily cap** (rolling 24 hours): a send that would bring the SMS parts of the last 24 hours above
+  the setting is refused (a 2-part text counts 2, each recipient counts). A message is counted and
+  written to `/data` before its request leaves; it is given back only when Sinch surely did not take
+  it: a 400, 401, 403, 404, 405 or 415 (the statuses Sinch documents for a request it did not
+  perform), a 429, a redirect, server not found, connection refused. Any other 4xx (408, 409, 413,
+  422…) counts as "may have left". A restart therefore does not reset the count. At start, a send
+  waits for `/data` to be read (3 seconds at most); a damaged entry of `/data` counts as a message
+  sent at that moment. When `/data` is unreadable, too slow, or cannot be written (the status says so
+  in each case), a spare budget counted in memory applies: 2 SMS per 24 hours at most; past it,
+  nothing leaves until `/data` reads and writes again. A restart in that state starts this spare
+  budget again. A `/data` that does not exist yet (first start) gives the normal cap.
+- **Parts**: the module counts the parts of a long text itself and sends that number as
+  `max_number_of_message_parts`: Sinch then refuses to split the text into more parts than counted.
+- **Never tried again** when a message may have left (timeout, connection cut, 5xx error, an answer
+  that does not read, an answer without a batch ID, a canceled batch): a second try could be a second
+  paid message. The result says "sent without confirmation".
+- **One request at a time** to Sinch; at most 20 jobs wait for their turn, more are refused.
+- **Pause**: after a 429 (Sinch asks to slow down), the time it gives (`Retry-After`), between 60 s
+  and 6 h; after a 5xx error, 60 s, doubled on each new error, 6 h at most. Nothing is sent during
+  the pause, buttons included; it is kept in `/data`.
+- **Token refused for sending** (401 on sending a message): no scene uses it any more. Two short
+  fingerprints (8 bits each, salted) of the region, the service plan ID and the token are kept in
+  `/data`, never the token. The refusal is lifted by changing any of the three (new credentials typed while
+  the integration runs are always tried), or by a success of either button (which do try them).
+- **Blocked account** (`blocked_account`), **another 403**, **unknown service plan** (404): the status
+  says so; the next send is tried all the same (Sinch decides).
+- **Fixed hosts**: the region is picked from a list; no host is ever typed, and the service plan ID
+  holds letters and digits only.
+
+## Text, accents and cost
+
+An SMS holds 160 characters of the SMS alphabet (GSM 7-bit), or 153 per part beyond. This alphabet
+has é, è, à, ù, ì, ò, Ç but **not** ê, â, î, ô, û, ë, ï, ç, œ, ’, « », nor emojis: one of them turns
+the whole text into Unicode, 70 characters per SMS (67 per part). The characters € [ ] { } ^ ~ | \
+count twice.
+
+"Simplify" replaces ê with e, ç with c, œ with oe, ’ with ', « » with ", – with -, … with ..., the
+no-break space with a space. An emoji stays as it is.
+
+Control and invisible characters are removed, line breaks are kept.
+
+## Status
+
+The status of the integration tells: ready (with the region and the cap), service plan ID, token or
+allowed numbers missing or unreadable, invalid sender, token refused, pause in progress and its end
+time (UTC), blocked account, 403 or unknown service plan at the last send, configuration not read yet
+(new try after 5 s, 10 s, 30 s, 1 min, then every 5 min), `/data` unreadable or too slow, `/data` not
+written.
+
+## Data
+
+- Sent to Sinch, at the host of the region: the token (header), the service plan ID (path), the
+  number, the text, the sender when set, `type: "mt_text"`, `delivery_report: "none"`,
+  `max_number_of_message_parts` and `client_reference: "gladys"`.
+- Kept in `/data/sinch-state.json`: the time and the number of parts of the messages of the last 24
+  hours, the pause in progress, the salt and the two 8-bit fingerprints of refused credentials. No
+  token, no service plan ID, no number, no text.
+- Logs: masked numbers, the number of parts, never the text, the service plan ID nor the token.
+
+## Limits
+
+- This is not a Gladys messaging channel: the Gladys "Send a message" action does not go through
+  Sinch. On purpose: a channel would also get the Gladys system messages, as many paid messages sent
+  without a scene action.
+- Delivery reports are not asked for: "accepted" means Sinch took the batch, not that it arrived.
+- Sinch rate-limits each service plan (messages per second) and queues batches; it does not document
+  a `Retry-After`. The module sends one request at a time and follows a 429 if one comes.
+- The OAuth 2.0 authentication of Sinch (project ID, key ID and secret) and the Conversation API are
+  not supported.

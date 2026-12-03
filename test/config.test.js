@@ -1,33 +1,99 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeConfig, DEFAULT_CONFIG } from '../src/config.js';
+import {
+  credentialsOf,
+  integerOption,
+  normalizeConfig,
+  validPlanId,
+  validSender,
+  validToken,
+} from '../src/config.js';
 
-test('normalizeConfig returns the defaults when called with no argument', () => {
-  assert.deepEqual(normalizeConfig(), DEFAULT_CONFIG);
+test('integer options: strict, bounded, defaults on anything else', () => {
+  assert.equal(integerOption(50, 'max_sms_per_day'), 50);
+  assert.equal(integerOption('50', 'max_sms_per_day'), 50);
+  assert.equal(integerOption(0, 'max_sms_per_day'), 1);
+  assert.equal(integerOption(-5, 'max_sms_per_day'), 1);
+  assert.equal(integerOption(1e9, 'max_sms_per_day'), 200);
+  assert.equal(integerOption('', 'max_sms_per_day'), 20, "'' is not 0");
+  assert.equal(integerOption(null, 'max_sms_per_day'), 20);
+  assert.equal(integerOption(2.5, 'max_sms_per_day'), 20, 'a decimal is refused');
+  assert.equal(integerOption('2.5', 'max_parts'), 3);
+  assert.equal(integerOption(NaN, 'max_parts'), 3);
+  assert.equal(integerOption(11, 'max_parts'), 10);
 });
 
-test('normalizeConfig keeps user values over the defaults', () => {
-  const config = normalizeConfig({ latitude: 45.5, longitude: -73.6, unit: 'fahrenheit' });
-  assert.equal(config.latitude, 45.5);
-  assert.equal(config.longitude, -73.6);
-  assert.equal(config.unit, 'fahrenheit');
+test('plan ID, token and sender checks', () => {
+  assert.ok(validToken(['a1b2c3', 'd4e5f6', '0011223344'].join('')));
+  for (const bad of ['short', 'with space token', 'line\nbreak-token', 'jeton-accentué-xx']) {
+    assert.ok(!validToken(bad), bad);
+  }
+  assert.ok(validPlanId('0123456789abcdef0123456789ABCDEF'));
+  for (const bad of [
+    'short',
+    'abc/../xyz',
+    'plan id with space',
+    'plan%2Fxyz',
+    'a'.repeat(65),
+    'plan?x=1',
+  ]) {
+    assert.ok(!validPlanId(bad), bad);
+  }
+  for (const good of ['MyHouse', 'Home2', 'abc', '+61411111111', '12345', '123'])
+    assert.ok(validSender(good), good);
+  for (const bad of [
+    'ab',
+    '12',
+    '123456789',
+    'My House',
+    'TwelveLetter',
+    '+0612345678',
+    '+12',
+    'é-maison',
+  ]) {
+    assert.ok(!validSender(bad), bad);
+  }
 });
 
-test('normalizeConfig coerces numeric strings coming from a form', () => {
-  const config = normalizeConfig({ latitude: '48.8', longitude: '2.3', poll_frequency: '600' });
-  assert.equal(config.latitude, 48.8);
-  assert.equal(config.longitude, 2.3);
-  assert.equal(config.poll_frequency, 600);
-  assert.equal(typeof config.poll_frequency, 'number');
-});
-
-test('normalizeConfig falls back to the default for a missing numeric field', () => {
-  const config = normalizeConfig({ unit: 'celsius' });
-  assert.equal(config.poll_frequency, DEFAULT_CONFIG.poll_frequency);
-});
-
-test('GLADYS_PREFER_LOCAL defaults to true and only an explicit false disables it', () => {
-  assert.equal(normalizeConfig().GLADYS_PREFER_LOCAL, true);
-  assert.equal(normalizeConfig({ GLADYS_PREFER_LOCAL: true }).GLADYS_PREFER_LOCAL, true);
-  assert.equal(normalizeConfig({ GLADYS_PREFER_LOCAL: false }).GLADYS_PREFER_LOCAL, false);
+test('normalizeConfig: issues by code, never the value; the region from a fixed list', () => {
+  const plan = '0123456789abcdef';
+  const token = ['tok', 'en0123456789'].join('');
+  const c = normalizeConfig({
+    region: 'au',
+    service_plan_id: ` ${plan} `,
+    api_token: ` ${token} `,
+    recipients: '+33612345678',
+    sender: 'MyHouse',
+  });
+  assert.deepEqual(c.issues, []);
+  assert.equal(c.region, 'au');
+  assert.equal(c.planId, plan);
+  assert.equal(c.apiToken, token);
+  assert.equal(credentialsOf(c), `au\n${plan}\n${token}`);
+  for (const region of [
+    'xx',
+    'EU',
+    '__proto__',
+    'constructor',
+    'https://evil.example',
+    7,
+    undefined,
+  ]) {
+    assert.equal(normalizeConfig({ region }).region, 'us', String(region));
+  }
+  const bad = normalizeConfig({
+    service_plan_id: 'a/b',
+    api_token: 'bad token',
+    recipients: '0612345678',
+    sender: 'My House!',
+  });
+  assert.deepEqual(bad.issues.sort(), ['bad_plan', 'bad_recipients', 'bad_sender', 'bad_token']);
+  assert.equal(bad.apiToken, '');
+  assert.equal(bad.planId, '');
+  assert.deepEqual(normalizeConfig({}).issues.sort(), ['no_plan', 'no_recipients', 'no_token']);
+  assert.notEqual(
+    credentialsOf(normalizeConfig({ region: 'eu', service_plan_id: plan, api_token: token })),
+    credentialsOf(normalizeConfig({ region: 'us', service_plan_id: plan, api_token: token })),
+    'the region is part of the credentials',
+  );
 });
