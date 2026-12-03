@@ -84,3 +84,8 @@
 - Delivery reports (needs an inbound webhook, Gladys Plus).
 - OAuth 2.0 authentication, the Conversation API SMS channel (the route Sinch
   gives new customers).
+
+## Next patch
+
+- Review r1 minors (`_lots/lot27/reviews/sinch-r1.md`): 429 is not documented as "not processed" (note in To confirm, add a mutant); an entry stays in /data after a late refusal (`src/app.js:601`); the real-clock test lets a 48 h window pass, tighten to 24-30 h; `partsOf` ignores that an extension character never straddles two parts (306 septets counted 2 parts, real split 3); a non-string region makes `restore()` throw; a 3xx is reported as "nothing sent".
+- `test/realclock.test.js`: `budget: 55_000` at ×9600 leaves ~5.7 ms of real time (seen in bird-sms r1 and clickatell r1); give a real budget and assert the sends happened.
