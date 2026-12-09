@@ -148,3 +148,5 @@ written.
   a `Retry-After`. The module sends one request at a time and follows a 429 if one comes.
 - The OAuth 2.0 authentication of Sinch (project ID, key ID and secret) and the Conversation API are
   not supported.
+
+Sinch and its logo are trademarks of their respective owner. This integration is unofficial and is not affiliated with, endorsed or sponsored by Sinch.

@@ -41,3 +41,5 @@ node scripts/mutants.mjs # mutation check of the guards (use memcap)
 
 Requires Gladys 5.1.0 or later. Licence: Apache-2.0 (`LICENSE`); notices in
 `THIRD_PARTY_NOTICES.md`.
+
+Sinch and its logo are trademarks of their respective owner. This integration is unofficial and is not affiliated with, endorsed or sponsored by Sinch.

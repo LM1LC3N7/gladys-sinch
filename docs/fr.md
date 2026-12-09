@@ -158,3 +158,5 @@ trop lent, `/data` non écrit.
   documente pas de `Retry-After`. Le module envoie une requête à la fois et suit un 429 s'il arrive.
 - L'authentification OAuth 2.0 de Sinch (identifiant de projet, identifiant de clé et secret) et la
   Conversation API ne sont pas prises en charge.
+
+Sinch et son logo sont des marques de leur titulaire. Cette intégration est non officielle, sans lien avec Sinch ni approuvée par Sinch.

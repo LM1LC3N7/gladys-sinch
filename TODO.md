@@ -64,6 +64,7 @@
   in a real token format.
 - CI: `timeout-minutes: 30` added to both jobs of `.github/workflows/ci.yml`
   (as in gladys-clicksend).
+- Logo (2026-12-09): permitted. Official logo from the header of https://sinch.com (/wp-content/themes/simpletexting-theme-blank/assets/images/logo-sinch.svg); https://sinch.com/legal/terms-and-conditions/ has no logo clause. Trademark holder not readable on the site (footer only says Copyright Sinch): "their respective owner".
 
 ## To confirm
 
